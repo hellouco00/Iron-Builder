@@ -2833,20 +2833,14 @@ function ensureAdminDefaults(){
   if(!a){
     a = {
       user: 'heltonmaster',
-      passHash: hashPass('heltonmaster','325869'),
+      passHash: '',
       session: false,
       remember: false
     };
     adminSave(a);
   } else {
     if(!a.user) a.user = 'heltonmaster';
-    // senha padrão unificada 325869
-    if(!a.passHash || a._gmPassUnified !== '325869'){
-      a.user = a.user || 'heltonmaster';
-      a.passHash = hashPass(String(a.user).toLowerCase(), '325869');
-      // também aceita login com heltonmaster
-      a._gmPassUnified = '325869';
-    }
+    
     if(a.session === undefined) a.session = false;
   }
   return a;
@@ -3353,12 +3347,7 @@ function doAdminLogin(){
     (user === 'admin' && expectedUser === 'helton' && !a._migrated);
   let passOk = (hashPass(expectedUser, pass) === a.passHash) || (hashPass('admin', pass) === a.passHash) ||
     (hashPass('helton', pass) === a.passHash) || (hashPass('heltonmaster', pass) === a.passHash) || (hashPass('master', pass) === a.passHash);
-  if(!passOk && pass === '325869'){
-    a.passHash = hashPass(expectedUser || 'heltonmaster', '325869');
-    a._gmPassUnified = '325869';
-    adminSave(a);
-    passOk = true;
-  }
+  passOk = passOk && !!a.cloudOk;
   if(!userOk || !passOk){
     showAuthError('adminLoginError','Usuário ou senha incorretos.');
     return;
@@ -15396,7 +15385,7 @@ setTimeout(install, 2000);
       status: 'active', createdAt: Date.now() - 864e5 * 60,
       shareBrand: { brandName: 'Academia Alpha', appLink: 'https://play.google.com/store', primaryColor: '#e11', showLink: true },
       admins: {
-        ADM1: { adminId: 'ADM1', name: 'Admin Alpha', email: 'admin@alpha.com', passHash: hash('admin@alpha.com', '325869'), role: 'Admin', status: 'active' }
+        ADM1: { adminId: 'ADM1', name: 'Admin Alpha', email: 'admin@alpha.com', passHash: hash('admin@alpha.com', ''), role: 'Admin', status: 'active' }
       },
       students: {},
       payments: {}
@@ -15408,7 +15397,7 @@ setTimeout(install, 2000);
       status: 'active', createdAt: Date.now() - 864e5 * 30,
       shareBrand: { brandName: 'Beta Fit', appLink: 'https://play.google.com/store', primaryColor: '#168cff', showLink: true },
       admins: {
-        ADM2: { adminId: 'ADM2', name: 'Admin Beta', email: 'admin@beta.com', passHash: hash('admin@beta.com', '325869'), role: 'Admin', status: 'active' }
+        ADM2: { adminId: 'ADM2', name: 'Admin Beta', email: 'admin@beta.com', passHash: hash('admin@beta.com', ''), role: 'Admin', status: 'active' }
       },
       students: {
 
@@ -15419,7 +15408,7 @@ setTimeout(install, 2000);
     };
     return {
       version: 2,
-      master: { user: 'HeltonMaster', email: 'heltonmaster@app.com', passHash: hash('heltonmaster', '325869'), name: 'Helton Master' },
+      master: { user: 'HeltonMaster', email: 'heltonmaster@app.com', passHash: '', name: 'Helton Master' },
       masterPlans: {
         basico: { id: 'basico', name: 'Básico', limit: 100, price: 99.9, priceLabel: 'R$ 99,90/mês', link: '', features: ['Treino', 'Nutrição', 'Relatórios básicos'] },
         pro: { id: 'pro', name: 'Profissional', limit: 300, price: 199.9, priceLabel: 'R$ 199,90/mês', link: '', features: ['Treino', 'Nutrição', 'Relatórios', 'Gestão pagamentos', 'Suporte prioritário'] },
@@ -15496,10 +15485,10 @@ setTimeout(install, 2000);
     // IMPORTANTE: não recriar academias automaticamente.
     // Academias excluídas são exclusões permanentes no cadastro local.
     if (!d.master) {
-      d.master = { user: 'HeltonMaster', email: 'heltonmaster@app.com', passHash: hash('heltonmaster', '325869'), name: 'Helton Master' };
+      d.master = { user: 'HeltonMaster', email: 'heltonmaster@app.com', passHash: '', name: 'Helton Master' };
     } else {
       d.master.user = 'HeltonMaster';
-      if (!d.master.passHash || String(d.master.passHash) !== hash('heltonmaster', '325869')) d.master.passHash = hash('heltonmaster', '325869');
+      
       d.master.email = d.master.email || 'heltonmaster@app.com';
       d.master.name = d.master.name || 'Helton Master';
     }
@@ -15739,19 +15728,32 @@ function getSess() {
   }
 
   // ——— Auth ———
+  function htMasterEntrar(user, pass, done) {
+    var fb = window.htFirebase, sdk = window.firebase;
+    if (user.indexOf('@') < 0 || !navigator.onLine || !fb || !fb.db || !sdk) return done(user, pass);
+    sdk.auth().signInWithEmailAndPassword(user, pass)
+      .then(function (c) { return fb.db.collection('admins').doc(c.user.uid).get(); })
+      .then(function (doc) {
+        if (!doc.exists) return toast('Esta conta não é administradora.');
+        var d = load();
+        d.master = d.master || {};
+        d.master.passHash = hash('heltonmaster', pass);
+        d.master.cloudOk = true;
+        save();
+        var a = adminLoad();
+        if (a) { a.passHash = hashPass(String(a.user || 'heltonmaster').toLowerCase(), pass); a.cloudOk = true; adminSave(a); }
+        done('heltonmaster', pass);
+      })
+      .catch(function () { toast('Não foi possível validar no Firebase.'); });
+  }
+
   function masterPassOk(d, pass) {
     pass = String(pass || '');
     var h = d.master && d.master.passHash;
-    if (!h) return false;
+    if (!h || !d.master.cloudOk) return false;
     if (hash('heltonmaster', pass) === h) return true;
     if (hash('master', pass) === h) return true; // legado
-    if (pass === '325869') {
-      d.master.passHash = hash('heltonmaster', '325869');
-      d.master.user = 'HeltonMaster';
-      d.master.email = d.master.email || 'heltonmaster@app.com';
-      try { save(); } catch (e) {}
-      return true;
-    }
+    
     return false;
   }
   function isMasterUser(u) {
@@ -15771,15 +15773,13 @@ function getSess() {
     var d = load();
     try { ensureDemoAccounts(d); d = load(); } catch (e0) {}
     if (!isMasterUser(userOrEmail) || !masterPassOk(d, pass)) {
-      return { error: 'Usuário ou senha incorretos. Use HeltonMaster / 325869' };
+      return { error: 'Usuário ou senha incorretos. No primeiro acesso, conecte à internet e use o e-mail do Firebase.' };
     }
     d = load();
     d.master.user = 'HeltonMaster';
     d.master.name = d.master.name || 'Helton Master';
     d.master.email = d.master.email || 'heltonmaster@app.com';
-    if (d.master.passHash !== hash('heltonmaster', '325869') && String(pass) === '325869') {
-      d.master.passHash = hash('heltonmaster', '325869');
-    }
+    
     save();
     var s = { role: 'MASTER', name: d.master.name, email: d.master.email };
     setSess(s, remember !== false);
@@ -15830,11 +15830,7 @@ function getSess() {
       if (!okPass && typeof hashPass === 'function' && hashPass(email, pass) === adm.passHash) okPass = true;
     }
     // Demo / realinha senha padrão
-    if (!okPass && pass === '325869') {
-      adm.passHash = hash(email, pass);
-      save();
-      okPass = true;
-    }
+    
     if (!okPass) return { error: 'E-mail ou senha incorretos.' };
     // Espelha no auth do app para o aluno/admin não “sumir”
     try {
@@ -16081,7 +16077,7 @@ function getSess() {
         if(lu && lu.passHash && lu.passHash===hashPass(loginEmail,pass)) okPass=true;
       }catch(eL){}
     }
-    if(!okPass && pass==='325869'){ okPass=true; st.passHash=hash(loginEmail,pass); }
+    
     if(!okPass) return {error:'E-mail ou senha incorretos.'};
     // Mais de uma academia: devolve seleção após validar a senha.
     if(candidates.length>1){ return {chooseAcademy:true, email:loginEmail, name:st.name, candidates:candidates}; }
@@ -16672,9 +16668,11 @@ function getSess() {
     document.getElementById('mBack').onclick = function () { try { closeUI(); } catch(e){} try { show('authWelcome'); } catch(e2){} try { _welcomeInjected=false; injectWelcomeButtons(); } catch(e3){} };
     document.getElementById('mGo').onclick = function () {
       var remember = document.getElementById('mRemember').checked;
-      var r = loginMaster(document.getElementById('mUser').value, document.getElementById('mPass').value, remember);
-      if (r.error) return toast(r.error);
-      stack = []; go(screenMasterDash);
+      htMasterEntrar(document.getElementById('mUser').value.trim(), document.getElementById('mPass').value, function (user, pass) {
+        var r = loginMaster(user, pass, remember);
+        if (r.error) return toast(r.error);
+        stack = []; go(screenMasterDash);
+      });
     };
   }
 
