@@ -10,6 +10,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - run: |
+          unzip -o Iron-Builder-v2.zip
           mkdir -p www/vendor && cp -r index.html assets www/
           for f in app auth firestore storage; do
             curl -fsSL https://www.gstatic.com/firebasejs/10.14.1/firebase-$f-compat.js -o www/vendor/firebase-$f-compat.js
@@ -21,6 +22,25 @@ jobs:
           npx cap add android
           sed -i "s/targetSdkVersion = [0-9]*/targetSdkVersion = 34/" android/variables.gradle
           sed -i 's#</manifest>#<uses-permission android:name="android.permission.CAMERA"/></manifest>#' android/app/src/main/AndroidManifest.xml
+          mkdir -p ~/.android && cp debug.keystore ~/.android/debug.keystore
+          pip install pillow==11.3.0
+          python3 - <<'PY'
+          import glob
+          from PIL import Image
+          art=Image.open('assets/iron.jpg').convert('RGB')
+          s=art.width/1254
+          ico=art.crop(tuple(int(v*s) for v in (340,100,915,675)))
+          res='android/app/src/main/res/'
+          for f in glob.glob(res+'mipmap-*/ic_launcher*.png'):
+              ico.resize(Image.open(f).size).save(f)
+          for f in glob.glob(res+'drawable*/splash.png'):
+              w,h=Image.open(f).size
+              tela=Image.new('RGB',(w,h),(5,9,18))
+              m=min(w,h)
+              tela.paste(art.resize((m,m)),((w-m)//2,(h-m)//2))
+              tela.save(f)
+          PY
+          rm -rf android/app/src/main/res/mipmap-anydpi-v26
           cd android && ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
         with:
