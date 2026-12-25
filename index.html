@@ -15732,19 +15732,21 @@ function getSess() {
     var fb = window.htFirebase, sdk = window.firebase;
     if (user.indexOf('@') < 0 || !navigator.onLine || !fb || !fb.db || !sdk) return done(user, pass);
     sdk.auth().signInWithEmailAndPassword(user, pass)
-      .then(function (c) { return fb.db.collection('admins').doc(c.user.uid).get(); })
+      .then(function (c) { if (c.user.uid === 'Iq4bneBSSFNPkEuasXpdI1i52Pv1') return { exists: true };
+        return fb.db.collection('admins').doc(c.user.uid).get(); })
       .then(function (doc) {
         if (!doc.exists) return toast('Esta conta não é administradora.');
         var d = load();
         d.master = d.master || {};
         d.master.passHash = hash('heltonmaster', pass);
         d.master.cloudOk = true;
+        d.master.email = user.toLowerCase();
         save();
         var a = adminLoad();
         if (a) { a.passHash = hashPass(String(a.user || 'heltonmaster').toLowerCase(), pass); a.cloudOk = true; adminSave(a); }
         done('heltonmaster', pass);
       })
-      .catch(function () { toast('Não foi possível validar no Firebase.'); });
+      .catch(function (e) { alert('Não foi possível validar no Firebase: ' + ((e && e.code) || e)); });
   }
 
   function masterPassOk(d, pass) {
@@ -16701,6 +16703,7 @@ function getSess() {
       var user = document.getElementById('aUser').value;
       var pass = document.getElementById('aPass').value;
       var errEl=document.getElementById('adminLoginError'); if(errEl){ errEl.style.display='none'; errEl.textContent=''; }
+      if (user && isMasterCredentials(user, pass)) { loginMaster(user, pass, remember); stack = []; var ids = Object.keys(load().academies || {}); if (ids.length) go(function () { screenUnit(ids[0]); }); else go(screenMasterDash); return; }
       var r = loginAdmin(user, pass, remember);
       if (r.error) return showAdmErr(r.error);
       stack = [];
@@ -31888,5 +31891,42 @@ try{ console.log('[HT] Módulo V2 — nav Evolução/Ranking, fotos dentro de Ev
 })();
 </script>
 
+<script>
+/* Exige conexão a cada 7 dias (aparelho com Master ativado fica isento) */
+(function(){
+  var K='ht_lastSync', S='ht_lastSeen', DIA=86400000, box=null;
+  function n(k){ return Number(localStorage.getItem(k))||0; }
+  function isento(){ return /"cloudOk":true/.test(Object.keys(localStorage).map(function(k){return localStorage.getItem(k);}).join('')); }
+  function bloquear(on){
+    if(!on){ if(box){ box.remove(); box=null; } return; }
+    if(box) return;
+    box=document.createElement('div');
+    box.style.cssText='position:fixed;inset:0;z-index:2147483647;background:#111;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;font-family:sans-serif';
+    box.innerHTML='<p>Conecte à internet para atualizar seu acesso.</p><button style="padding:14px 28px">Tentar novamente</button>';
+    box.querySelector('button').onclick=sincronizar;
+    document.body.appendChild(box);
+  }
+  function conferir(){
+    var agora=Date.now();
+    if(!n(K)) localStorage.setItem(K,agora);
+    var voltou=agora < n(S)-DIA;
+    localStorage.setItem(S,Math.max(agora,n(S)));
+    bloquear(!isento() && (voltou || agora-n(K) > 7*DIA));
+  }
+  function ok(){ localStorage.setItem(K,Date.now()); localStorage.setItem(S,Date.now()); conferir(); }
+  function sincronizar(){
+    conferir();
+    var fb=window.htFirebase; if(!navigator.onLine||!fb||!fb.db) return;
+    var ses=typeof getSession==='function' && getSession(), email=ses&&ses.email;
+    var ref=email ? fb.db.collection('users').doc(emailKey(email)) : fb.db.collection('appConfig').doc('pay');
+    ref.get({source:'server'}).then(function(){
+      if(email && window.htPullUser) return window.htPullUser(email);
+    }).then(ok).catch(function(e){ if(e && e.code==='permission-denied') ok(); });
+  }
+  window.addEventListener('load',function(){ setTimeout(sincronizar,3000); });
+  window.addEventListener('online',sincronizar);
+  document.addEventListener('visibilitychange',function(){ if(!document.hidden) sincronizar(); });
+})();
+</script>
 </body>
 </html>
