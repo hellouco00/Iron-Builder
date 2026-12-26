@@ -21,7 +21,7 @@ jobs:
           npm install
           npx cap add android
           sed -i "s/targetSdkVersion = [0-9]*/targetSdkVersion = 34/" android/variables.gradle
-          sed -i 's#</manifest>#<uses-permission android:name="android.permission.CAMERA"/></manifest>#' android/app/src/main/AndroidManifest.xml
+          sed -i 's#</manifest>#<uses-permission android:name="android.permission.CAMERA"/><uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/><uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/></manifest>#' android/app/src/main/AndroidManifest.xml
           mkdir -p ~/.android && cp debug.keystore ~/.android/debug.keystore
           pip install pillow==11.3.0
           python3 - <<'PY'
